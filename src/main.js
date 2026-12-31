@@ -3,9 +3,9 @@ import { createHudScene, HUD_THEMES } from './scene/createHudScene.js';
 
 const config = {
   speed: 1.0,
-  bloomStrength: 0.55,
+  bloomStrength: 0.45,
   paused: false,
-  theme: 'goldCyan',
+  theme: 'cyberBlue',
 };
 
 const app = document.querySelector('#app');
@@ -90,7 +90,7 @@ app.innerHTML = `
     </div>
 
     <footer class="hud-hint">
-      Drag to orbit · Scroll to zoom · Click book to pulse
+      Drag to orbit · Scroll to zoom · Click globe to pulse
     </footer>
   </main>
 `;

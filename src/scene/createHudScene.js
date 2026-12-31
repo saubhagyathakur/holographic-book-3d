@@ -1,16 +1,25 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import {
-  createGlowSpriteTexture,
-  createCircuitPlaneTexture,
-} from './textures.js';
-import { createHoloBook } from './createHoloBook.js';
+import { createGlowSpriteTexture } from './textures.js';
+import { createHoloGlobe } from './createHoloGlobe.js';
+import { createRobotHand } from './createRobotHand.js';
+import { createBackdropHud } from './createBackdropHud.js';
 
 export const HUD_THEMES = {
+  cyberBlue: {
+    label: 'Orbit Blue',
+    primary: '#46c8ff',
+    secondary: '#2684ff',
+    accent: '#ff85b8',
+    core: '#ffffff',
+    coreGlow: '#48d1ff',
+    bgFog: 0x020a18,
+  },
   goldCyan: {
     label: 'Amber/Blue',
     primary: '#ffd147',
@@ -20,48 +29,39 @@ export const HUD_THEMES = {
     coreGlow: '#48c6ff',
     bgFog: 0x020712,
   },
-  cyberIce: {
-    label: 'Cyber Ice',
-    primary: '#66ecff',
-    secondary: '#2678ff',
-    accent: '#b8f7ff',
+  emerald: {
+    label: 'Bio Scan',
+    primary: '#45f5b8',
+    secondary: '#1c9cff',
+    accent: '#a6ff7a',
     core: '#ffffff',
-    coreGlow: '#48c6ff',
-    bgFog: 0x010918,
-  },
-  crimson: {
-    label: 'Solar',
-    primary: '#ffbe4a',
-    secondary: '#ff4f33',
-    accent: '#ff7d1a',
-    core: '#fff7e0',
-    coreGlow: '#ff9340',
-    bgFog: 0x100406,
+    coreGlow: '#45f5b8',
+    bgFog: 0x01100e,
   },
 };
 
-const DEFAULT_CAMERA_POS = new THREE.Vector3(-3.8, 2.35, 4.9);
-const DEFAULT_TARGET = new THREE.Vector3(0.0, 0.25, 0.0);
+const DEFAULT_CAMERA_POS = new THREE.Vector3(0.0, 0.25, 7.6);
+const DEFAULT_TARGET = new THREE.Vector3(0.0, 0.12, 0.0);
 
 export function createHudScene(container, initialConfig = {}) {
   const state = {
     speed: initialConfig.speed ?? 1.0,
-    bloomStrength: initialConfig.bloomStrength ?? 0.55,
+    bloomStrength: initialConfig.bloomStrength ?? 0.45,
     paused: initialConfig.paused ?? false,
-    theme: initialConfig.theme ?? 'goldCyan',
+    theme: initialConfig.theme ?? 'cyberBlue',
     pulseEnergy: 0,
   };
 
-  let theme = HUD_THEMES[state.theme] ?? HUD_THEMES.goldCyan;
+  let theme = HUD_THEMES[state.theme] ?? HUD_THEMES.cyberBlue;
 
   // Scene & Fog
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(theme.bgFog, 0.055);
+  scene.fog = new THREE.FogExp2(theme.bgFog, 0.042);
 
   // Camera
   const width = container.clientWidth || window.innerWidth;
   const height = container.clientHeight || window.innerHeight;
-  const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
   camera.position.copy(DEFAULT_CAMERA_POS);
 
   // Renderer
@@ -73,29 +73,35 @@ export function createHudScene(container, initialConfig = {}) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(width, height);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
+
+  // Environment map so metallic titanium hand reflects rich studio & cyan light
+  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+  scene.environment = envTarget.texture;
+  scene.environmentIntensity = 0.65;
 
   // OrbitControls
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.055;
   controls.enablePan = true;
-  controls.minDistance = 2.2;
-  controls.maxDistance = 16;
-  controls.maxPolarAngle = Math.PI * 0.49;
+  controls.minDistance = 2.6;
+  controls.maxDistance = 14;
+  controls.maxPolarAngle = Math.PI * 0.72;
   controls.target.copy(DEFAULT_TARGET);
   controls.update();
 
-  // Post-processing pipeline (UnrealBloom for authentic holographic glow)
+  // Post-processing pipeline (subtle UnrealBloom for holographic glow)
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(width, height),
     state.bloomStrength,
-    0.42,
-    0.42
+    0.45,
+    0.58
   );
   const outputPass = new OutputPass();
   composer.addPass(renderPass);
@@ -106,11 +112,40 @@ export function createHudScene(container, initialConfig = {}) {
   const hudRoot = new THREE.Group();
   scene.add(hudRoot);
 
+  // Lighting setup crafted for sculpted titanium hand + glowing Earth
+  const ambientLight = new THREE.AmbientLight('#8fb8dc', 0.48);
+  scene.add(ambientLight);
+
+  const hemiLight = new THREE.HemisphereLight('#9be2ff', '#162436', 0.85);
+  scene.add(hemiLight);
+
+  // Warm overhead key light (subtle top specular rim like the reference image)
+  const keyLight = new THREE.DirectionalLight('#fff2df', 1.8);
+  keyLight.position.set(1.8, 5.2, 4.5);
+  scene.add(keyLight);
+
+  // Cool cyan rim light from left side
+  const rimLeft = new THREE.DirectionalLight('#4cc8ff', 1.45);
+  rimLeft.position.set(-4.8, 1.8, 2.2);
+  scene.add(rimLeft);
+
+  // Cool backlight separating hand & fingers from HUD panels
+  const backRim = new THREE.DirectionalLight('#55d0ff', 1.1);
+  backRim.position.set(0.5, 2.5, -3.5);
+  scene.add(backRim);
+
+  // Local point light nestled right inside the globe center to bounce cyan light onto the palm & fingers
+  const globeBounceLight = new THREE.PointLight('#4fd4ff', 6.5, 6.5, 1.6);
+  globeBounceLight.position.set(0, 0.55, 0.25);
+  scene.add(globeBounceLight);
+
   const disposableTextures = [];
   const disposableGeometries = [];
   const disposableMaterials = [];
 
-  let holoBook = null;
+  let holoGlobe = null;
+  let robotHand = null;
+  let backdropHud = null;
   let pulseWaveMesh = null;
   let pulseWaveProgress = 2.0;
   let particles = null;
@@ -134,9 +169,17 @@ export function createHudScene(container, initialConfig = {}) {
     while (hudRoot.children.length > 0) {
       hudRoot.remove(hudRoot.children[0]);
     }
-    if (holoBook) {
-      holoBook.dispose();
-      holoBook = null;
+    if (holoGlobe) {
+      holoGlobe.dispose();
+      holoGlobe = null;
+    }
+    if (robotHand) {
+      robotHand.dispose();
+      robotHand = null;
+    }
+    if (backdropHud) {
+      backdropHud.dispose();
+      backdropHud = null;
     }
     pulseWaveMesh = null;
     particles = null;
@@ -146,62 +189,43 @@ export function createHudScene(container, initialConfig = {}) {
     disposableMaterials.splice(0).forEach((m) => m.dispose());
   }
 
-  function buildBookScene() {
+  function buildScene() {
     clearScene();
-    theme = HUD_THEMES[state.theme] ?? HUD_THEMES.goldCyan;
+    theme = HUD_THEMES[state.theme] ?? HUD_THEMES.cyberBlue;
     scene.fog.color.setHex(theme.bgFog);
+    globeBounceLight.color.set(theme.coreGlow);
+    rimLeft.color.set(theme.primary);
 
     const primaryColor = new THREE.Color(theme.primary);
     const secondaryColor = new THREE.Color(theme.secondary);
     const accentColor = new THREE.Color(theme.accent);
 
-    // 1. Dark metallic circuit floor plane beneath the hovering book
-    const circuitTex = registerTex(
-      createCircuitPlaneTexture({
-        size: 1024,
-        lineColor: theme.accent,
-        secondaryColor: theme.secondary,
-        seed: 5,
-      })
-    );
-    const floorGeo = registerGeo(new THREE.PlaneGeometry(24, 24));
-    const floorMat = registerMat(
-      new THREE.MeshBasicMaterial({
-        map: circuitTex,
-        transparent: true,
-        opacity: 0.36,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -1.05, 0);
-    hudRoot.add(floor);
+    // 1. Backdrop Holographic Telemetry HUD Wall
+    backdropHud = createBackdropHud({
+      primaryColor: theme.primary,
+      accentColor: theme.accent,
+    });
+    hudRoot.add(backdropHud.group);
 
-    // 2. Ambient glowing dust / bokeh particles
+    // 2. Ambient floating holographic bokeh particles
     const glowTex = registerTex(
       createGlowSpriteTexture({
-        size: 256,
+        size: 128,
         innerColor: theme.core,
         midColor: theme.coreGlow,
         outerColor: 'rgba(0, 40, 120, 0)',
       })
     );
-    const particleCount = 240;
+    const particleCount = 180;
     const positions = new Float32Array(particleCount * 3);
     const colors = new Float32Array(particleCount * 3);
 
     for (let i = 0; i < particleCount; i++) {
-      const r = 1.4 + Math.random() * 7.5;
-      const theta = Math.random() * Math.PI * 2;
-      const y = -0.8 + Math.random() * 5.8;
-      positions[i * 3] = Math.cos(theta) * r;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = Math.sin(theta) * r;
+      positions[i * 3] = (Math.random() - 0.5) * 10;
+      positions[i * 3 + 1] = (Math.random() - 0.5) * 6.5;
+      positions[i * 3 + 2] = -2.8 + Math.random() * 5.2;
 
-      const c = i % 3 === 0 ? accentColor : secondaryColor;
+      const c = i % 5 === 0 ? accentColor : i % 2 === 0 ? primaryColor : secondaryColor;
       colors[i * 3] = c.r;
       colors[i * 3 + 1] = c.g;
       colors[i * 3 + 2] = c.b;
@@ -210,14 +234,13 @@ export function createHudScene(container, initialConfig = {}) {
     const pGeo = registerGeo(new THREE.BufferGeometry());
     pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     pGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
     const pMat = registerMat(
       new THREE.PointsMaterial({
-        size: 0.11,
+        size: 0.08,
         map: glowTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.52,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -225,16 +248,23 @@ export function createHudScene(container, initialConfig = {}) {
     particles = new THREE.Points(pGeo, pMat);
     hudRoot.add(particles);
 
-    // 3. Hero 3D Holographic Book (solo centerpiece)
-    holoBook = createHoloBook({
-      beamColor: theme.coreGlow,
-      warmColor: theme.accent,
+    // 3. Sculpted Metallic Robotic Hand (unbranded)
+    robotHand = createRobotHand({
       accentColor: theme.primary,
     });
-    hudRoot.add(holoBook.group);
+    hudRoot.add(robotHand.group);
 
-    // 4. Interactive shockwave pulse ring expanding from the book base
-    const pulseGeo = registerGeo(new THREE.TorusGeometry(1.0, 0.032, 16, 128));
+    // 4. Hero Holographic Earth Globe cradled above the palm
+    holoGlobe = createHoloGlobe({
+      radius: 1.18,
+      atmosphereColor: theme.primary,
+      shellColor: theme.coreGlow,
+      accentColor: theme.accent,
+    });
+    hudRoot.add(holoGlobe.group);
+
+    // 5. Interactive shockwave pulse ring expanding radially around the globe
+    const pulseGeo = registerGeo(new THREE.TorusGeometry(1.18, 0.028, 16, 128));
     pulseGeo.rotateX(Math.PI / 2);
     const pulseMat = registerMat(
       new THREE.MeshBasicMaterial({
@@ -246,13 +276,13 @@ export function createHudScene(container, initialConfig = {}) {
       })
     );
     pulseWaveMesh = new THREE.Mesh(pulseGeo, pulseMat);
-    pulseWaveMesh.position.set(0, -0.35, 0);
+    pulseWaveMesh.position.set(0, 0.55, 0);
     hudRoot.add(pulseWaveMesh);
   }
 
-  buildBookScene();
+  buildScene();
 
-  // Pointer tracking for subtle parallax & click-to-pulse raycasting
+  // Pointer tracking for subtle parallax & click-globe-to-pulse raycasting
   const pointer = new THREE.Vector2(0, 0);
   const pointerNDC = new THREE.Vector2(0, 0);
   const raycaster = new THREE.Raycaster();
@@ -277,7 +307,7 @@ export function createHudScene(container, initialConfig = {}) {
 
   const onPointerUp = (e) => {
     const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-    if (dist > 6 || !holoBook) return;
+    if (dist > 6 || !holoGlobe) return;
 
     const rect = renderer.domElement.getBoundingClientRect();
     pointerNDC.set(
@@ -285,7 +315,7 @@ export function createHudScene(container, initialConfig = {}) {
       -((e.clientY - rect.top) / rect.height) * 2 + 1
     );
     raycaster.setFromCamera(pointerNDC, camera);
-    const hits = raycaster.intersectObject(holoBook.hitMesh);
+    const hits = raycaster.intersectObject(holoGlobe.hitMesh);
     if (hits.length > 0) {
       triggerPulse();
     }
@@ -316,39 +346,46 @@ export function createHudScene(container, initialConfig = {}) {
     lastTime = now;
 
     if (!state.paused) {
-      elapsed += dt * state.speed * (1 + state.pulseEnergy * 1.2);
+      elapsed += dt * state.speed * (1 + state.pulseEnergy * 0.9);
     }
 
-    state.pulseEnergy *= Math.pow(0.08, dt);
+    state.pulseEnergy *= Math.pow(0.1, dt);
     if (state.pulseEnergy < 0.001) state.pulseEnergy = 0;
 
     // Gentle parallax tilt
-    const targetRotY = pointer.x * 0.08;
-    const targetRotX = -pointer.y * 0.05;
-    hudRoot.rotation.y += (targetRotY - hudRoot.rotation.y) * 0.04;
-    hudRoot.rotation.x += (targetRotX - hudRoot.rotation.x) * 0.04;
+    const targetRotY = pointer.x * 0.065;
+    const targetRotX = -pointer.y * 0.04;
+    hudRoot.rotation.y += (targetRotY - hudRoot.rotation.y) * 0.045;
+    hudRoot.rotation.x += (targetRotX - hudRoot.rotation.x) * 0.045;
 
-    if (holoBook) {
-      holoBook.update(elapsed, dt, state.pulseEnergy, state.paused);
+    if (holoGlobe) {
+      holoGlobe.update(elapsed, dt * state.speed, state.pulseEnergy, state.paused);
+    }
+    if (robotHand) {
+      robotHand.update(elapsed, state.pulseEnergy);
+    }
+    if (backdropHud) {
+      backdropHud.update(elapsed, state.pulseEnergy);
     }
 
-    // Expanding pulse shockwave along the horizontal plane
+    globeBounceLight.intensity = 6.5 + Math.sin(elapsed * 1.8) * 0.6 + state.pulseEnergy * 4.0;
+
+    // Expanding shockwave ring from globe center
     if (pulseWaveMesh && pulseWaveProgress < 1.0) {
-      pulseWaveProgress += dt * 1.1;
+      pulseWaveProgress += dt * 1.15;
       const p = Math.min(pulseWaveProgress, 1.0);
-      const scale = 1.0 + p * 4.5;
+      const scale = 1.0 + p * 3.2;
       pulseWaveMesh.scale.set(scale, scale, scale);
-      pulseWaveMesh.position.y = -0.35 + p * 1.6;
-      pulseWaveMesh.material.opacity = (1 - p) * (1 - p) * 0.9;
+      pulseWaveMesh.material.opacity = (1 - p) * (1 - p) * 0.85;
     } else if (pulseWaveMesh) {
       pulseWaveMesh.material.opacity = 0;
     }
 
     if (particles && !state.paused) {
-      particles.rotation.y += dt * 0.03 * state.speed;
+      particles.rotation.y += dt * 0.015 * state.speed;
     }
 
-    bloomPass.strength = state.bloomStrength + state.pulseEnergy * 0.3;
+    bloomPass.strength = state.bloomStrength + state.pulseEnergy * 0.28;
 
     controls.update();
     composer.render();
@@ -363,7 +400,7 @@ export function createHudScene(container, initialConfig = {}) {
       if (next.paused !== undefined) state.paused = next.paused;
       if (next.theme !== undefined && next.theme !== state.theme) {
         state.theme = next.theme;
-        buildBookScene();
+        buildScene();
       }
     },
     triggerPulse,
@@ -372,7 +409,7 @@ export function createHudScene(container, initialConfig = {}) {
       controls.target.copy(DEFAULT_TARGET);
       controls.update();
     },
-    dispose() {
+      dispose() {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -380,6 +417,8 @@ export function createHudScene(container, initialConfig = {}) {
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.dispose();
       clearScene();
+      envTarget.dispose();
+      pmremGenerator.dispose();
       composer.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
